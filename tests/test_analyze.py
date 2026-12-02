@@ -1,8 +1,9 @@
 import unittest
 import numpy as np
-from analyze import (estimate_frequency, synthetic_signal, relative_error,
-                     MODES, STEPS, LENGTHS, C, CFL)
-from room_modes import fdtd_frequency
+from fdtd_study.analyze import (
+    estimate_frequency, synthetic_signal, relative_error, MODES, STEPS, LENGTHS, C, CFL,
+)
+from fdtd_study.room_modes import fdtd_frequency
 
 
 class FrequencyTests(unittest.TestCase):

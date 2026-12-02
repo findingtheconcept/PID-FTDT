@@ -4,6 +4,11 @@ import argparse
 import math
 
 
+def time_step(h, sound_speed=343.0, cfl_fraction=0.9):
+    """Шаг времени в секундах для кубической сетки и заданной доли предела CFL."""
+    return cfl_fraction * h / (sound_speed * math.sqrt(3))
+
+
 def _check_room(lengths, mode, c):
     if len(lengths) != 3 or len(mode) != 3:
         raise ValueError("Нужны три размера комнаты и три индекса моды.")
@@ -55,7 +60,7 @@ def main():
     try:
         exact = analytical_frequency(args.lengths, args.mode, args.c)
         if args.h is not None:
-            dt = args.dt if args.dt is not None else 0.9 * args.h / (args.c * math.sqrt(3))
+            dt = args.dt if args.dt is not None else time_step(args.h, args.c)
             discrete = fdtd_frequency(args.lengths, args.mode, args.h, dt, args.c)
     except ValueError as error:
         parser.error(str(error))

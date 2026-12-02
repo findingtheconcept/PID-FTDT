@@ -1,0 +1,8 @@
+/build/
+/cmake-build-*/
+/.idea/
+/.venv/
+/articles/
+__pycache__/
+*.py[cod]
+.DS_Store

@@ -7,7 +7,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import least_squares
 
-from room_modes import analytical_frequency, fdtd_frequency
+from .room_modes import analytical_frequency, fdtd_frequency, time_step
 
 LENGTHS = (3.0, 2.0, 2.0)
 MODES = ((1, 0, 0), (2, 2, 1))
@@ -106,31 +106,28 @@ def run_experiments(output_dir, input_dir=None):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     synthetic = input_dir is None
+    signals_dir = output_dir / 'signals' if synthetic else Path(input_dir)
     if synthetic:
-        signals_dir = output_dir / 'signals'
         signals_dir.mkdir(exist_ok=True)
-    else:
-        signals_dir = Path(input_dir)
     rows = []
     for mode in MODES:
         f_exact = analytical_frequency(LENGTHS, mode, C)
         for h in STEPS:
-            if synthetic:
-                dt = CFL * h / (C * np.sqrt(3))
-                f_discrete = fdtd_frequency(LENGTHS, mode, h, dt, C)
-                t, p = synthetic_signal(f_discrete, dt)
-                save_signal(signals_dir / signal_name(mode, h), t, p)
-            else:
-                t, p = load_signal(signals_dir / signal_name(mode, h))
+            path = signals_dir / signal_name(mode, h)
+            expected_dt = time_step(h, C, CFL)
+            dt = expected_dt
+            if not synthetic:
+                t, p = load_signal(path)
                 if len(t) < 16:
                     raise ValueError('Слишком короткий сигнал.')
                 dt = (t[-1] - t[0]) / (len(t) - 1)
-                expected_dt = CFL * h / (C * np.sqrt(3))
                 if not np.isclose(dt, expected_dt, rtol=2e-5, atol=1e-12):
-                    raise ValueError(f'{signal_name(mode,h)}: dt={dt:g}, ожидалось {expected_dt:g}. '
+                    raise ValueError(f'{path.name}: dt={dt:g}, ожидалось {expected_dt:g}. '
                                      'Нужны отсчёты каждого шага и согласованный CFL.')
-                # Фактический шаг берётся из файла, без подстановки эталонной частоты в оцениватель.
-                f_discrete = fdtd_frequency(LENGTHS, mode, h, dt, C)
+            f_discrete = fdtd_frequency(LENGTHS, mode, h, dt, C)
+            if synthetic:
+                t, p = synthetic_signal(f_discrete, dt)
+                save_signal(path, t, p)
             f_fft, f_est, residual = estimate_frequency(t, p)
             rows.append(dict(source='synthetic' if synthetic else 'solver',
                              mode=str(mode), h_m=h, dt_s=dt, samples=len(t),
@@ -159,6 +156,7 @@ def plot_errors(rows, output_dir):
         ax.loglog(h, measured, 'o', fillstyle='none', markersize=8, color=line.get_color(),
                   label=f'{mode} — по сигналу')
     ax.set_xticks(sorted(STEPS), labels=[f'{h:.2f}' for h in sorted(STEPS)])
+    ax.tick_params(axis='x', which='minor', labelbottom=False)
     ax.set_xlabel('Пространственный шаг h, м')
     ax.set_ylabel('Относительная погрешность частоты, %')
     title = 'Синтетические сигналы (не результаты решателя)' if rows[0]['source']=='synthetic' else 'Результаты FDTD-решателя'
@@ -175,7 +173,7 @@ def main():
     parser.add_argument('--input-dir', type=Path, help='Каталог с шестью CSV решателя; без него используется синтетика')
     parser.add_argument('--output-dir', type=Path, help='Каталог результатов')
     args = parser.parse_args()
-    output = args.output_dir or Path('solver_results' if args.input_dir else 'synthetic_results')
+    output = args.output_dir or Path('build') / ('analysis' if args.input_dir else 'synthetic_results')
     rows = run_experiments(output, args.input_dir)
     plot_errors(rows, output)
     print('Источник:', rows[0]['source'])
@@ -186,11 +184,13 @@ def main():
               f'{r["relative_total_pct"]:12.6f} {r["relative_reproduction_pct"]:12.3e}')
     for mode in MODES:
         group = [r for r in rows if r['mode'] == str(mode)]
-        for a,b in zip(group,group[1:]):
-            ea,eb=a['relative_total_pct'],b['relative_total_pct']
-            if ea>0 and eb>0:
-                order=np.log(ea/eb)/np.log(a['h_m']/b['h_m'])
-                print(f'Мода {mode}, h={a["h_m"]:.2f} -> {b["h_m"]:.2f}: порядок {order:.4f}')
+        for coarse, fine in zip(group, group[1:]):
+            coarse_error = coarse['relative_total_pct']
+            fine_error = fine['relative_total_pct']
+            if coarse_error > 0 and fine_error > 0:
+                grid_ratio = coarse['h_m'] / fine['h_m']
+                order = np.log(coarse_error / fine_error) / np.log(grid_ratio)
+                print(f'Мода {mode}, h={coarse["h_m"]:.2f} -> {fine["h_m"]:.2f}: порядок {order:.4f}')
     print(f'Результаты: {output.resolve()}')
 
 
